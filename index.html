@@ -52,7 +52,9 @@ h1{margin:0;font:700 26px/1 Georgia,"Times New Roman",serif;letter-spacing:.5px;
 <h1>Julbingo</h1>
 <div id="score"></div>
 <div id="grid"></div>
-<div id="foot"><span id="room"></span><button id="again">Ny bricka</button></div>
+<div id="foot"><span id="room"></span>
+    <button id="wipe">Nollställ alla</button>
+  <button id="again">Ny bricka</button></div>
 
 <script>
 // 1. Klistra in din Firebase Realtime Database URL, utan avslutande snedstreck
@@ -148,7 +150,11 @@ function celebrate(){
 }
 
 async function refresh(){
-  try { players = (await (await fetch(base + ".json")).json()) || {}; renderScore(); } catch (e) {}
+  try {
+    players = (await (await fetch(base + ".json")).json()) || {};
+    if (me && !players[myKey]) { me = freshCard(me.name); lastLines = 0; render(); save(); }
+    renderScore();
+  } catch (e) {}
 }
 let es;
 function listen(){
@@ -164,10 +170,16 @@ $("#again").onclick = () => {
   if (!confirm("Ny bricka och nollställ dina rutor?")) return;
   me = freshCard(me.name); lastLines = 0; render(); save();
 };
+$("#wipe").onclick = async () => {
+  if (!confirm("Nollställ rummet för alla?")) return;
+  await fetch(`${DB_URL}/rooms/${room}.json`, { method: "DELETE" });
+  location.reload();
+};
 $("#go").onclick = () => { const n = $("#name").value.trim(); if (n) start(n); };
 $("#name").addEventListener("keydown", e => { if (e.key === "Enter") $("#go").click(); });
 const saved = localStorage.getItem("bingoName");
 if (saved) start(saved);
 </script>
 </body>
+
 </html>
