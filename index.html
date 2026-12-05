@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Julbingo">
+<meta name="theme-color" content="#0e3b2f">
+<title>Julbingo</title>
+<style>
+:root{--pine:#0e3b2f;--pine2:#155043;--berry:#b3202f;--gold:#f4c95d;--snow:#f7f3ea}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--pine);color:var(--snow);
+  font-family:-apple-system,"SF Pro Text",system-ui,sans-serif;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+body{display:flex;flex-direction:column;gap:12px;
+  padding:calc(env(safe-area-inset-top,0px) + 10px) 12px calc(env(safe-area-inset-bottom,0px) + 10px);
+  min-height:100dvh}
+h1{margin:0;font:700 26px/1 Georgia,"Times New Roman",serif;letter-spacing:.5px;text-align:center}
+#score{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:8px}
+.p{background:var(--pine2);border-radius:12px;padding:8px 10px;border:2px solid transparent}
+.p.me{border-color:var(--gold)}
+.p b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p .n{font:700 30px/1.1 Georgia,serif;color:var(--gold)}
+.p small{opacity:.8;font-size:12px}
+#grid{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.c{aspect-ratio:1;border:0;border-radius:10px;background:var(--snow);color:#1b2a24;padding:4px;
+  font:600 11px/1.15 -apple-system,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;
+  text-align:center;overflow:hidden;word-break:break-word;hyphens:auto;transition:transform .12s,background .12s}
+.c:active{transform:scale(.94)}
+.c.on{background:var(--berry);color:var(--snow);box-shadow:inset 0 0 0 2px var(--gold)}
+.c.free{background:var(--gold);color:#5b1a1a;font-size:13px}
+.c.win{box-shadow:inset 0 0 0 3px var(--gold),0 0 0 2px var(--gold)}
+#foot{margin-top:auto;display:flex;justify-content:space-between;align-items:center;font-size:12px;opacity:.85}
+#foot button{background:none;border:1px solid var(--snow);color:var(--snow);border-radius:8px;padding:6px 10px;font-size:12px}
+#banner{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top,0px) + 10px);background:var(--gold);color:#5b1a1a;
+  font:700 28px/1 Georgia,serif;text-align:center;padding:18px;border-radius:14px;transform:translateY(-200%);transition:transform .3s;z-index:5}
+#banner.show{transform:none}
+#login{position:fixed;inset:0;background:var(--pine);display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;padding:24px;z-index:9}
+#login input{width:100%;max-width:300px;font-size:18px;padding:12px;border-radius:10px;border:0;text-align:center}
+#login button{font-size:18px;padding:12px 28px;border-radius:10px;border:0;background:var(--gold);color:#5b1a1a;font-weight:700}
+#msg{font-size:13px;color:var(--gold);text-align:center;min-height:16px}
+</style>
+</head>
+<body>
+<div id="banner">BINGO!</div>
+<div id="login">
+  <h1>Julbingo</h1>
+  <input id="name" placeholder="Ditt namn" maxlength="14" autocomplete="off">
+  <button id="go">Kör</button>
+  <div id="msg"></div>
+</div>
+<h1>Julbingo</h1>
+<div id="score"></div>
+<div id="grid"></div>
+<div id="foot"><span id="room"></span><button id="again">Ny bricka</button></div>
+
+<script>
+// 1. Klistra in din Firebase Realtime Database URL, utan avslutande snedstreck
+const DB_URL = "https://bingo-53362-default-rtdb.europe-west1.firebasedatabase.app/";
+
+// 2. Byt ut mot era egna rutor. Minst 24 stycken.
+const ITEMS = [
+  "Någon somnar i soffan","Kalle Anka klockan 15","Pepparkakor tar slut","Någon säger \"bara en till\"",
+  "Julklapp åt fel person","Glögg spills","Någon sjunger falskt","Skinkan är för torr",
+  "Katten river ner något","Mormor ringer","Pappersbitar överallt","Någon hittar en gammal bild",
+  "Tomten dyker upp","Någon gråter av skratt","Snön uteblir","Lillebror vinner något",
+  "Någon glömmer batterier","Julmusik på för hög volym","Ris à la Malta ställs fram","Mandeln hittas",
+  "Någon går ut och rökgör grillen","Strömmen fladdrar","Någon säger \"förra året var det bättre\"","Tråkig strumpa i paketet",
+  "Nissen flyttar sig","Någon tar sista Dumlen","Bilen startar inte","Någon pratar med mat i munnen",
+  "Julgranen lutar","Någon googlar ett recept mitt i matlagningen"
+];
+
+const room = (location.hash.slice(1) || "jul2026").toLowerCase();
+const base = `${DB_URL}/rooms/${room}/players`;
+const LINES = (() => { const l = []; for (let i = 0; i < 5; i++) {
+  l.push([0,1,2,3,4].map(c => i*5+c)); l.push([0,1,2,3,4].map(r => r*5+i)); }
+  l.push([0,6,12,18,24]); l.push([4,8,12,16,20]); return l; })();
+const doneLines = m => LINES.filter(l => l.every(i => m[i] === "1"));
+const $ = s => document.querySelector(s);
+const key = n => n.toLowerCase().replace(/[^a-z0-9åäö]/g, "") || "spelare";
+
+let me = null, myKey = null, players = {}, lastLines = 0;
+
+function shuffle(a){ for (let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function freshCard(name){
+  const picks = shuffle([...ITEMS]).slice(0, 24); picks.splice(12, 0, "GRATIS");
+  return { name, card: JSON.stringify(picks), marks: "0".repeat(12) + "1" + "0".repeat(12), lines: 0, count: 0 };
+}
+const save = () => fetch(`${base}/${myKey}.json`, { method: "PUT", body: JSON.stringify(me) }).catch(() => {});
+
+async function start(name){
+  myKey = key(name);
+  localStorage.setItem("bingoName", name);
+  try {
+    const d = await (await fetch(`${base}/${myKey}.json`)).json();
+    me = d && d.card ? d : freshCard(name);
+    if (!d) await save();
+  } catch (e) {
+    $("#msg").textContent = "Kunde inte nå databasen. Kolla DB_URL.";
+    return;
+  }
+  lastLines = me.lines || 0;
+  $("#login").remove();
+  $("#room").textContent = "Rum: " + room;
+  render(); refresh(); listen();
+}
+
+function render(){
+  const card = JSON.parse(me.card), win = new Set(doneLines(me.marks).flat());
+  $("#grid").innerHTML = "";
+  card.forEach((t, i) => {
+    const b = document.createElement("button");
+    b.className = "c" + (me.marks[i] === "1" ? " on" : "") + (i === 12 ? " free" : "") + (win.has(i) ? " win" : "");
+    b.textContent = t;
+    b.onclick = () => toggle(i);
+    $("#grid").appendChild(b);
+  });
+  renderScore();
+}
+
+function renderScore(){
+  if (me) players[myKey] = me;
+  const list = Object.entries(players).sort((a, b) => (b[1].lines - a[1].lines) || (b[1].count - a[1].count));
+  $("#score").innerHTML = "";
+  list.forEach(([k, p]) => {
+    const d = document.createElement("div");
+    d.className = "p" + (k === myKey ? " me" : "");
+    const n = document.createElement("b"); n.textContent = p.name + (k === myKey ? " (du)" : "");
+    const big = document.createElement("div"); big.className = "n"; big.textContent = p.lines || 0;
+    const s = document.createElement("small"); s.textContent = `bingo, ${p.count || 0} av 24 rutor`;
+    d.append(n, big, s); $("#score").appendChild(d);
+  });
+}
+
+function toggle(i){
+  if (i === 12) return;
+  const a = me.marks.split(""); a[i] = a[i] === "1" ? "0" : "1";
+  me.marks = a.join("");
+  me.lines = doneLines(me.marks).length;
+  me.count = a.filter(x => x === "1").length - 1;
+  if (me.lines > lastLines) celebrate();
+  lastLines = me.lines;
+  render(); save();
+}
+
+function celebrate(){
+  const b = $("#banner"); b.classList.add("show"); setTimeout(() => b.classList.remove("show"), 2200);
+}
+
+async function refresh(){
+  try { players = (await (await fetch(base + ".json")).json()) || {}; renderScore(); } catch (e) {}
+}
+let es;
+function listen(){
+  if (es) es.close();
+  es = new EventSource(base + ".json");
+  es.addEventListener("put", refresh);
+  es.addEventListener("patch", refresh);
+}
+setInterval(() => me && refresh(), 5000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && me) { refresh(); listen(); } });
+
+$("#again").onclick = () => {
+  if (!confirm("Ny bricka och nollställ dina rutor?")) return;
+  me = freshCard(me.name); lastLines = 0; render(); save();
+};
+$("#go").onclick = () => { const n = $("#name").value.trim(); if (n) start(n); };
+$("#name").addEventListener("keydown", e => { if (e.key === "Enter") $("#go").click(); });
+const saved = localStorage.getItem("bingoName");
+if (saved) start(saved);
+</script>
+</body>
+</html>
